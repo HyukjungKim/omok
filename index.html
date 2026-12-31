@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>끝없는 오목</title>
+<meta name="claude:search" content="모바일 오목(gomoku, five in a row) 게임. 15×15 일반판이나 끝없이 이어지는 무한판에서 AI, 같은 폰의 상대, 온라인 상대와 둔다. 나무 바둑판 위 흑백 돌, 미니맵과 화면 밖 돌을 가리키는 화살표가 있다.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e2ad5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta property="og:title" content="끝없는 오목">
+<meta property="og:description" content="한 판 두실래요?">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Noto+Sans+KR:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="home">
+  <header>
+    <svg viewBox="0 0 400 230" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="bk" cx=".35" cy=".28" r=".8"><stop offset="0" stop-color="#5d5851"/><stop offset=".45" stop-color="#25211d"/><stop offset="1" stop-color="#0d0b09"/></radialGradient>
+        <radialGradient id="wh" cx=".35" cy=".28" r=".85"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#f4efe5"/><stop offset="1" stop-color="#cfc4b0"/></radialGradient>
+      </defs>
+      <path d="M-200 25H600M-200 85H600M-200 145H600M-200 205H600M-130-9V240M-70-9V240M-10-9V240M50-9V240M110-9V240M170-9V240M230-9V240M290-9V240M350-9V240M410-9V240M470-9V240M530-9V240" stroke="#7d5320" stroke-opacity=".45" stroke-width="1.5"/>
+      <g fill="#7a4c14" opacity=".45"><circle cx="178" cy="211" r="28"/><circle cx="238" cy="151" r="28"/><circle cx="298" cy="91" r="28"/><circle cx="358" cy="31" r="28"/><circle cx="298" cy="151" r="28"/><circle cx="358" cy="91" r="28"/><circle cx="418" cy="91" r="28"/></g>
+      <g fill="url(#bk)"><circle cx="170" cy="205" r="28"/><circle cx="230" cy="145" r="28"/><circle cx="290" cy="85" r="28"/><circle cx="350" cy="25" r="28"/></g>
+      <g fill="url(#wh)"><circle cx="290" cy="145" r="28"/><circle cx="350" cy="85" r="28"/><circle cx="410" cy="85" r="28"/></g>
+    </svg>
+    <h1>끝없는<br>오목</h1>
+  </header>
+  <form id="setup">
+    <button type="button" id="resume" class="wide light" hidden></button>
+    <fieldset><legend>누구와 둘까요</legend><div class="seg">
+      <label><input type="radio" name="mode" id="m-ai" value="ai" checked><span>AI</span></label>
+      <label><input type="radio" name="mode" id="m-net" value="net"><span>온라인</span></label>
+      <label><input type="radio" name="mode" id="m-duo" value="duo"><span>폰 하나로 둘이</span></label>
+    </div></fieldset>
+    <fieldset><legend>판</legend><div class="seg">
+      <label><input type="radio" name="size" id="s-0" value="0" checked><span>무한판</span></label>
+      <label><input type="radio" name="size" id="s-15" value="15"><span>일반판 15×15</span></label>
+    </div></fieldset>
+    <fieldset class="for-ai"><legend>AI 실력</legend><div class="seg">
+      <label><input type="radio" name="level" id="l-1" value="1"><span>쉬움</span></label>
+      <label><input type="radio" name="level" id="l-2" value="2" checked><span>보통</span></label>
+      <label><input type="radio" name="level" id="l-3" value="3"><span>어려움</span></label>
+    </div></fieldset>
+    <fieldset class="for-ai"><legend>내 돌</legend><div class="seg">
+      <label><input type="radio" name="human" id="h-1" value="1" checked><span>흑 (먼저)</span></label>
+      <label><input type="radio" name="human" id="h-2" value="2"><span>백</span></label>
+    </div></fieldset>
+    <label class="check"><input type="checkbox" name="ban33" id="ban33"><span>쌍삼 금지 (흑백 모두)</span></label>
+    <button id="start" class="wide red">시작</button>
+    <div class="for-net" id="joinrow">
+      <label for="code">초대 코드를 받았다면</label>
+      <div class="row"><input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="초대 코드"><button type="button" id="join" class="light">참가</button></div>
+    </div>
+    <p class="for-net" id="netnote" hidden>이 페이지에서는 온라인 대전을 쓸 수 없어요. 웹에 배포한 주소에서 열어 주세요.</p>
+  </form>
+</main>
+
+<main id="game" hidden>
+  <header>
+    <button id="back" aria-label="처음 화면으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="who" id="p1"><i class="b"></i><span></span></div>
+    <div class="who" id="p2"><i class="w"></i><span></span></div>
+    <button id="menu" aria-label="메뉴"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </header>
+  <section id="stage">
+    <canvas id="board" tabindex="0" aria-label="오목판. 방향키로 자리를 고르고 Enter로 둡니다."></canvas>
+    <div id="arrows"></div>
+    <canvas id="mini" aria-label="미니맵. 누르면 그 자리로 이동합니다."></canvas>
+    <div id="notes" role="status" aria-live="polite"></div>
+  </section>
+  <footer>
+    <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg>무르기</button>
+    <button id="last"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>마지막 수</button>
+    <button id="fit"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>전체 보기</button>
+    <button id="place" class="red" disabled>두기</button>
+  </footer>
+</main>
+
+<dialog id="dlg"><form method="dialog"><h2></h2><p></p><div class="body"></div><div class="acts"></div></form></dialog>
+
+<template id="t-menu">
+  <label class="check"><input type="checkbox" id="set-confirm"><span>자리를 고른 뒤 한 번 더 눌러 두기</span></label>
+  <label class="check"><input type="checkbox" id="set-sound"><span>돌 놓는 소리와 진동</span></label>
+  <fieldset><legend>상대의 3·4 알림</legend><div class="seg">
+    <label><input type="radio" name="warn" id="w-off" value="off"><span>끄기</span></label>
+    <label><input type="radio" name="warn" id="w-far" value="far"><span>화면 밖만</span></label>
+    <label><input type="radio" name="warn" id="w-all" value="all"><span>항상</span></label>
+  </div></fieldset>
+</template>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
