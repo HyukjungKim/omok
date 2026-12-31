@@ -602,7 +602,7 @@ function invite() {
   o.textContent = net.code;
   const copy = async b => { try { await navigator.clipboard.writeText(inviteUrl()); b.textContent = '복사했어요'; } catch { o.textContent = inviteUrl(); o.style.fontSize = '15px'; o.style.overflowWrap = 'anywhere'; b.textContent = '위 링크를 길게 눌러 복사하세요'; } };
   const acts = [];
-  if (navigator.share) acts.push(['초대 링크 보내기', 'red', () => navigator.share({ title: '오목 한 판', text: '오목 한 판 두실래요?', url: inviteUrl() }).catch(() => {}), true]);
+  if (navigator.share) acts.push(['초대 링크 보내기', 'red', () => navigator.share({ title: '오목', text: '오목 한 판 두실래요?', url: inviteUrl() }).catch(() => {}), true]);
   acts.push(['링크 복사', navigator.share ? 'dark' : 'red', copy, true], [net.st.joined ? '닫기' : '판 보며 기다리기', 'dark']);
   ask('상대를 초대하세요', net.st.joined ? '이 링크로 상대가 다시 들어올 수 있어요.' : '카카오톡 등으로 링크를 보내세요. 상대가 열면 바로 시작돼요.', acts, o);
 }
