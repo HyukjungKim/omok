@@ -70,3 +70,11 @@ dialog .body { display:grid; gap:10px; margin-top:12px; }
 dialog .acts { display:grid; gap:8px; margin-top:16px; }
 dialog output { display:block; background:var(--ink2); border-radius:12px; padding:12px; font-size:22px; text-align:center; letter-spacing:.06em; user-select:all; }
 #start { position:sticky; bottom:calc(12px + env(safe-area-inset-bottom,0px)); z-index:1; box-shadow:0 0 0 12px var(--ink); }
+dialog.low { margin-bottom:calc(16px + env(safe-area-inset-bottom,0px)); padding:18px; }
+dialog.low .acts { grid-template-columns:1fr 1fr; margin-top:12px; }
+dialog.low .acts :first-child { grid-column:1/-1; }
+dialog.low::backdrop { background:#1d181440; }
+@media (max-height:500px) {
+  #home header { flex-basis:84px; max-height:84px; }
+  #home h1 { font-size:44px; }
+}

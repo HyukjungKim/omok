@@ -40,8 +40,10 @@ function clampCam() {
   const min = n ? Math.min(boardScale(), 22) : 5;
   cam.s = Math.max(min, Math.min(72, cam.s));
   if (n) for (const [k, L] of [['x', W], ['y', H]]) {
-    const half = L / 2 / cam.s, lo = -0.7 + half, hi = n - 0.3 - half;
-    cam[k] = lo > hi ? (n - 1) / 2 : Math.max(lo, Math.min(hi, cam[k]));
+    const half = L / 2 / cam.s, mid = (n - 1) / 2, ext = k === 'y' && G.over ? H * 0.3 / cam.s : 0;
+    const lo = Math.min(mid, -0.7 + half), hi = Math.max(mid, n - 0.3 - half) + ext;
+    cam[k] = Math.max(lo > mid ? mid : lo, Math.min(hi, cam[k]));
+    if (-0.7 + half > n - 0.3 - half) cam[k] = Math.max(mid, Math.min(mid + ext, cam[k]));
   }
 }
 function moveTo(x, y, s = cam.s, done) {
@@ -162,11 +164,15 @@ function drawArrows() {
     // 화면 가운데에서 가장 가까운 돌까지의 거리
     let best = pts[0], bd = Infinity;
     for (const p of pts) { const d = Math.max(Math.abs(p[0] - cam.x), Math.abs(p[1] - cam.y)); if (d < bd) { bd = d; best = p; } }
+    // 화면 바로 바깥의 돌은 미니맵으로 충분하다. 위협과 마지막 수만 늘 표시한다
+    if (!t && !last && pts.some(p => visible(p, -3 * cam.s))) continue;
+    if (!t && !last && pending) continue;
     out.push({ p: best, d: Math.round(bd), go: t ? t.cells : last ? [lm] : c, cls: t ? 'hot' : last ? 'last' : '',
-      txt: (t ? (t.kind === 4 ? '상대 4 · ' : '상대 3 · ') : last ? '마지막 수 · ' : '돌 ' + c.length + '개 · ') + Math.round(bd) + '칸', rank: t ? 0 : last ? 1 : 2 });
+      txt: (t ? (t.kind === 4 ? '상대 4 · ' : '상대 3 · ') : last ? '마지막 수 · ' : '') + Math.round(bd) + '칸', rank: t ? 0 : last ? 1 : 2 });
   }
   out.sort((a, b) => a.rank - b.rank || a.d - b.d);
-  const show = out.slice(0, 6), used = [];
+  const show = out.slice(0, 8), used = [];
+  let plain = 0;
   while (pool.length < show.length) {
     const b = document.createElement('button');
     b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg><span></span>';
@@ -177,7 +183,8 @@ function drawArrows() {
     const o = show[i];
     b.hidden = !o;
     if (!o) return;
-    b.className = o.cls; b.to = o.go;
+    b.className = o.cls; b.to = o.go; b.style.visibility = '';
+    b.setAttribute('aria-label', `${o.txt} 떨어진 돌 보기`);
     const sp = b.lastChild;
     if (sp.textContent !== o.txt) { sp.textContent = o.txt; b.bw = 0; }
     b.bw ||= b.offsetWidth;
@@ -187,7 +194,10 @@ function drawArrows() {
     let X = W / 2 + dx * k, Y = H / 2 + dy * k;
     // 미니맵과 다른 화살표를 피한다
     if (!mini.hidden && X + b.bw / 2 > W - 122 && Y < 142) Y = 142;
-    for (let j = 0; j < 6 && used.some(u => Math.abs(u.X - X) < (u.w + b.bw) / 2 + 4 && Math.abs(u.Y - Y) < 44); j++) Y += Y > H / 2 ? -46 : 46;
+    const clash = () => used.some(u => Math.abs(u.X - X) < (u.w + b.bw) / 2 + 4 && Math.abs(u.Y - Y) < 44);
+    if (!o.cls && (plain >= 4 || clash())) { b.style.visibility = 'hidden'; return; }   // 같은 쪽은 가까운 것 하나만
+    for (let j = 0, dir = Y > H / 2 ? -46 : 46; j < 6 && clash(); j++) Y += dir;
+    if (!o.cls) plain++;
     used.push({ X, Y, w: b.bw });
     b.style.transform = `translate(${X - b.bw / 2}px,${Y - 20}px)`;
   });
@@ -214,14 +224,18 @@ function drawMini() {
   all.forEach((p, i) => { if (i % 2 === 0) dot(p, '#a99b88', r + 0.8); dot(p, i % 2 ? '#fff' : '#000', r); });
   dot(all[all.length - 1], '#ff4a33', r + 0.8);
 }
+let miniDrag = null;
 const miniGo = e => {
+  const mm = miniDrag;               // 끄는 동안 축척을 고정한다
   if (!mm) return;
   const b = mini.getBoundingClientRect();
   cancelAnimationFrame(anim);
   cam.x = (e.clientX - b.left - mm.ox) / mm.k; cam.y = (e.clientY - b.top - mm.oy) / mm.k;
   clampCam(); redraw();
 };
-mini.onpointerdown = e => miniGo(e);
+mini.onpointerdown = e => { try { mini.setPointerCapture(e.pointerId); } catch {} miniDrag = mm && { ...mm }; miniGo(e); };
+mini.onpointermove = e => { if (miniDrag) miniGo(e); };
+mini.onpointerup = mini.onpointercancel = () => { miniDrag = null; };
 
 /* ---------- 알림 ---------- */
 function note(text, { hot, label, act, ms, id = 'n' } = {}) {
@@ -233,9 +247,10 @@ function note(text, { hot, label, act, ms, id = 'n' } = {}) {
   if (ms) setTimeout(() => d.remove(), ms);
 }
 function unnote(id) { document.querySelectorAll('#notes > div').forEach(d => { if (!id || d.dataset.id === id) d.remove(); }); }
-function ask(title, text, acts, body) {
+function ask(title, text, acts, body, cls = '') {
   const d = $('dlg'), box = d.querySelector('.acts');
   if (d.open) d.close();
+  d.className = cls;
   d.querySelector('h2').textContent = title;
   d.querySelector('p').textContent = text || '';
   d.querySelector('.body').replaceChildren(...(body ? [body] : []));
@@ -287,7 +302,7 @@ function refresh() {
   })();
   [1, 2].forEach(c => { const el = $('p' + c); el.lastElementChild.textContent = names[c - 1]; el.classList.toggle('turn', !G.over && turn() === c); });
   $('place').disabled = !(pending && myTurn());
-  $('place').textContent = G.over ? '결과' : !myTurn() && G.mode !== 'duo' ? (busy ? '생각 중' : '상대 차례') : '두기';
+  $('place').textContent = G.over ? '결과' : !myTurn() && G.mode !== 'duo' ? (busy ? '생각 중' : net && !net.st.joined ? '대기 중' : '상대 차례') : '두기';
   if (G.over) $('place').disabled = false;
   $('undo').disabled = busy || !G.moves.length || (net && (!!G.over || !!net.st.undo || !net.st.joined)) || (G.mode === 'ai' && G.human === 2 && G.moves.length < 2);
   $('last').disabled = !G.moves.length;
@@ -314,7 +329,11 @@ function finish() {
   const o = G.over;
   store.set('save', null);
   endSound(o);
-  if (o.line) { const l = o.line; if (!l.every(p => visible(p, 20))) frame(l, 18); }
+  if (o.line) {
+    // 결과 창이 아래에 뜨므로 이긴 줄을 화면 위쪽에 놓는다
+    const l = o.line, a = l[0], b = l[l.length - 1], s = Math.max(18, Math.min(40, cam.s));
+    moveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + H * 0.24 / s, s);
+  }
   unnote();
   setTimeout(() => { if (G && G.over === o) result(); }, calm ? 200 : 1000);
 }
@@ -322,10 +341,15 @@ function result() {
   const o = G.over;
   const title = !o.winner ? '비겼어요' : G.mode === 'duo' ? (o.winner === 1 ? '흑 승리' : '백 승리') : o.winner === mine() ? '이겼어요' : '졌어요';
   ask(title, `${o.why ? o.why + ', ' : ''}${G.moves.length}수`, [
-    ['다시 하기', 'red', again], ['판 살펴보기', 'dark'], ['처음 화면', 'dark', leave]]);
+    [net && net.st.again === other(net.role) ? '상대가 기다려요, 다시 하기' : '다시 하기', 'red', again], ['판 살펴보기', 'dark'], ['처음 화면', 'dark', leave]], null, 'low');
 }
 function again() {
-  if (net) return net.send({ moves: [], black: other(net.st.black), undo: null, resign: null, game: net.st.game + 1 });
+  if (net) {
+    if (net.st.again === other(net.role)) return net.send({ moves: [], black: other(net.st.black), undo: null, resign: null, again: null, game: net.st.game + 1 });
+    net.want = true;
+    net.send({ again: net.role });
+    return note('상대가 누르면 새 판이 시작돼요', { id: 'again' });
+  }
   begin({ ...G, moves: [] });
 }
 function commit(p) {
@@ -368,8 +392,24 @@ function aiMove() {
   } catch { worker = null; local(); }
 }
 
+// 휴대폰의 뒤로 가기가 페이지를 떠나지 않고 처음 화면으로 오게 한다
+const bare = () => location.pathname + location.search;
+function setHash(h) { try { history.replaceState(history.state, '', bare() + h); } catch {} }
+function pushGame() {
+  if (history.state && history.state.game) return;
+  const h = net ? '#' + net.role + '-' + net.code : '';
+  try { history.replaceState(null, '', bare()); history.pushState({ game: 1 }, '', bare() + h); } catch {}
+}
+addEventListener('popstate', () => {
+  if (!G || (history.state && history.state.game)) return;
+  const m = INVITE.exec(location.hash);
+  if (m && !(net && net.code === m[2])) return;      // 다른 초대 링크로 이동한 경우
+  if ($('dlg').open) { $('dlg').close(); return pushGame(); }
+  if (net && !G.over && G.moves.length) { pushGame(); $('back').click(); } else leave();
+});
 function show(game) {
   $('home').hidden = game; $('game').hidden = !game;
+  if (game) pushGame();
   if (game) size();
 }
 function begin(g) {
@@ -383,7 +423,7 @@ function leave() {
   job++; busy = false; unnote();
   if (net) net.close();
   G = null; net = null; pending = null;
-  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (location.hash) setHash('');
   show(false); setupHome();
 }
 
@@ -435,7 +475,7 @@ function choose(c) {
   const why = O.illegal(G.moves, G.opts, c[0], c[1]);
   if (why) { pending = null; if (why === 'ban33') note('쌍삼 자리라 둘 수 없어요', { ms: 2200 }); return refresh(); }
   if (!cfg.confirm || (pending && pending[0] === c[0] && pending[1] === c[1])) return commit(c);
-  pending = c; refresh();
+  pending = c; unnote('n'); refresh();
 }
 cv.onkeydown = e => {
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -473,7 +513,7 @@ $('menu').onclick = () => {
   const acts = [];
   if (net) acts.push(['초대 링크 보기', 'dark', invite]);
   if (net && !G.over && net.st.joined) acts.push(['기권', 'dark', () => ask('기권할까요?', '이 판은 상대의 승리로 끝나요.', [['기권하기', 'red', () => { if (G && !G.over) net.send({ resign: net.role, undo: null }); }], ['계속 두기', 'dark']])]);
-  if (!net) acts.push(['새 판', 'dark', again]);
+  if (!net) acts.push(['새 판', 'dark', () => (G.moves.length && !G.over ? ask('새 판을 시작할까요?', '지금 두던 판은 지워져요.', [['새 판 시작', 'red', again], ['계속 두기', 'dark']]) : again())]);
   acts.push(['닫기', 'light']);
   ask('메뉴', (G.opts.size ? '일반판 15×15' : '무한판') + (G.opts.ban33 ? ', 쌍삼 금지' : ''), acts, b);
 };
@@ -483,7 +523,7 @@ $('menu').onclick = () => {
 // 서버 둘에 함께 보내고, seq가 가장 큰 상태를 따른다.
 const lan = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('broker');
 const BROKERS = lan ? [lan] : ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
-const CODE = /^[a-z2-9]{12}$/;
+const CODE = /^[a-z2-9]{12}$/, INVITE = /^#([hg])-([a-z2-9]{12})$/;
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(12))].map(v => 'abcdefghjkmnpqrstuvwxyz23456789'[v % 31]).join('');
 
 // 밖에서 온 상태는 모두 검사한다
@@ -496,7 +536,7 @@ function clean(s) {
   }
   const role = v => (v === 'h' || v === 'g' ? v : null);
   return { seq: s.seq, opts: { size, ban33: !!(s.opts && s.opts.ban33) }, moves: s.moves, black: role(s.black) || 'h', game: Number.isSafeInteger(s.game) ? s.game : 1,
-    undo: role(s.undo), resign: role(s.resign), joined: !!s.joined, no: role(s.no) };
+    undo: role(s.undo), resign: role(s.resign), joined: !!s.joined, no: role(s.no), again: role(s.again) };
 }
 const newer = (a, b) => !b || a.seq > b.seq || (a.seq === b.seq && JSON.stringify(a) > JSON.stringify(b));
 
@@ -530,7 +570,7 @@ async function enter(code, role, fresh) {
       me.clients.forEach(c => { if (c.connected) c.publish(base + role, '0', { qos: 1, retain: true }); c.end(false); });
     }
   };
-  history.replaceState(null, '', '#' + role + '-' + code);
+  setHash('#' + role + '-' + code);
   if (me.st) begin({ mode: 'net', opts: me.st.opts, moves: me.st.moves });
   else { G = null; show(false); }
   const wait = () => ask('방에 들어가는 중', '상대의 판을 불러오고 있어요.', [['취소', 'dark', leave]]);
@@ -587,6 +627,7 @@ function offline() {
 function sync(old, st, own) {
   if (!old || !G || old.game !== st.game) {
     if ($('dlg').open) $('dlg').close();
+    net.want = false;
     begin({ mode: 'net', opts: st.opts, moves: st.moves });
     if (old && !own) note(mine() === 1 ? '새 판이에요. 내가 흑이에요' : '새 판이에요. 내가 백이에요', { ms: 3000 });
     if (G.over) finish();
@@ -604,6 +645,11 @@ function sync(old, st, own) {
   refresh();
   if (st.undo === other(net.role) && old.undo !== st.undo) undoAsk();
   if (G.over && !was) finish();
+  if (G.over && st.again === other(net.role) && old.again !== st.again) {
+    if (net.want) return again();
+    if (was && !$('dlg').open) note('상대가 다시 하자고 해요', { id: 'again', label: '다시 하기', act: again });
+    else if (was) result();
+  }
 }
 function undoAsk() {
   const who = net.st.undo, n = net.st.moves.length;
@@ -660,7 +706,7 @@ $('join').onclick = () => {
   else ask('코드를 확인해 주세요', '초대 코드는 영문과 숫자 12자리예요.', [['확인', 'light']]);
 };
 function route() {
-  const m = /^#([hg])-([a-z2-9]{12})$/.exec(location.hash);
+  const m = INVITE.exec(location.hash);
   if (!m || embedded || (net && net.code === m[2])) return;
   if (net) net.close();
   enter(m[2], m[1]);
