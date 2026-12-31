@@ -247,18 +247,36 @@ function ask(title, text, acts, body) {
   }));
   d.showModal();
 }
+// 나무 두드리는 녹음(sounds/README.md). 첫 터치 때 소리를 켠다: 그 전에는 브라우저가 재생을 막는다
 let ac = null;
-function click() {
-  if (!cfg.sound) return;
+const clips = {};
+function wake() {
   try {
-    ac ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (ac.state === 'suspended') ac.resume();
-    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
-    o.type = 'triangle'; o.frequency.setValueAtTime(1150, t); o.frequency.exponentialRampToValueAtTime(260, t + 0.05);
-    g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
-    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.1);
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      for (const n of ['black', 'white', 'low'])
+        fetch(`sounds/${n}.wav`).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ac.decodeAudioData(b, ok, no))).then(b => { clips[n] = b; }).catch(() => {});
+    }
+    if (ac.state !== 'running') ac.resume().catch(() => {});
   } catch {}
-  if (navigator.vibrate) navigator.vibrate(12);
+}
+addEventListener('pointerdown', wake, true);
+addEventListener('pointerup', wake, true);
+addEventListener('keydown', wake, true);
+function play(n, rate = 1, vol = 1, at = 0) {
+  if (!cfg.sound || !ac || ac.state !== 'running' || !clips[n]) return;
+  const s = ac.createBufferSource(), g = ac.createGain();
+  s.buffer = clips[n]; s.playbackRate.value = rate; g.gain.value = vol;
+  s.connect(g).connect(ac.destination); s.start(ac.currentTime + at);
+}
+// 돌 놓는 소리: 매번 높이를 조금씩 달리해 기계적으로 들리지 않게 한다
+function click(c) {
+  play(c === 1 ? 'black' : 'white', 0.96 + Math.random() * 0.08);
+  if (cfg.sound && navigator.vibrate) navigator.vibrate(12);
+}
+function endSound(o) {
+  if (o.winner && (G.mode === 'duo' || o.winner === mine())) [1, 1.26, 1.5, 2].forEach((r, i) => play('black', r, 0.8, 0.3 + i * 0.13));
+  else [1, 0.75].forEach((r, i) => play('low', r, 0.8, 0.3 + i * 0.24));
 }
 
 /* ---------- 진행 ---------- */
@@ -295,6 +313,7 @@ function follow() {
 function finish() {
   const o = G.over;
   store.set('save', null);
+  endSound(o);
   if (o.line) { const l = o.line; if (!l.every(p => visible(p, 20))) frame(l, 18); }
   unnote();
   setTimeout(() => { if (G && G.over === o) result(); }, calm ? 200 : 1000);
@@ -313,7 +332,7 @@ function commit(p) {
   const why = O.illegal(G.moves, G.opts, p[0], p[1]);
   if (why) { if (why === 'ban33') note('쌍삼 자리라 둘 수 없어요', { ms: 2200 }); return; }
   pending = null; marked = []; unnote();
-  click();
+  click(turn());
   if (net) return net.send({ moves: [...G.moves, p], undo: null });
   G.moves = [...G.moves, p];
   after();
@@ -337,7 +356,7 @@ function aiMove() {
       if (id !== job || !G) return;
       busy = false;
       if (!mv) { G.over = { winner: 0 }; refresh(); return finish(); }
-      G.moves = [...G.moves, mv]; click(); after(); if (!G.over) follow();
+      G.moves = [...G.moves, mv]; click(3 - turn()); after(); if (!G.over) follow();
     }, Math.max(0, 450 - (Date.now() - t0)));
   };
   const local = () => setTimeout(() => got(O.think(G.moves, G.opts, G.level)), 30);
@@ -578,7 +597,7 @@ function sync(old, st, own) {
   judge();
   if (st.moves.length !== n) { pending = null; marked = []; }
   if (!old.joined && st.joined) { if ($('dlg').open) $('dlg').close(); if (!own) note('상대가 들어왔어요', { ms: 3000 }); }
-  if (st.moves.length > n && !own) { unnote(); click(); if (!G.over) follow(); }
+  if (st.moves.length > n && !own) { unnote(); click(3 - turn()); if (!G.over) follow(); }
   if (st.moves.length < n) { unnote(); note('한 수 물렀어요', { ms: 2500 }); }
   if (st.no === net.role && old.no !== st.no) note('상대가 무르기를 거절했어요', { ms: 3000 });
   if (old.undo && !st.undo && old.undo !== net.role && $('dlg').open) $('dlg').close();
@@ -651,5 +670,5 @@ const f = store.get('form');
 if (f) { for (const k of ['mode', 'size', 'level', 'human']) if (f[k] != null) form[k].value = f[k]; form.ban33.checked = !!f.ban33; }
 setupHome();
 route();
-window.__omok = { get G() { return G; }, get net() { return net; }, cam, redraw };   // 테스트용
+window.__omok = { get G() { return G; }, get net() { return net; }, cam, redraw, clips, get ac() { return ac; } };   // 테스트용
 }

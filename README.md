@@ -19,6 +19,7 @@
 
 - `engine.js`: 규칙, 위협 찾기, AI (웹 워커에서도 실행)
 - `app.js`: 화면, 입력, 온라인 대전
+- `sounds/`: 돌 소리. 위키미디어 공용의 퍼블릭 도메인 녹음 (출처는 `sounds/README.md`)
 - `vendor/mqtt.min.js`: MQTT.js 5.10.1 (MIT)
 
 온라인 대전은 공개 MQTT 중계 서버(broker.emqx.io, broker.hivemq.com)를 씁니다. 별도 서버나 가입이 필요 없는 대신,
