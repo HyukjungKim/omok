@@ -24,3 +24,8 @@
 온라인 대전은 공개 MQTT 중계 서버(broker.emqx.io, broker.hivemq.com)를 씁니다. 별도 서버나 가입이 필요 없는 대신,
 암호화되지 않은 판 상태(돌의 위치)가 공개 서버를 지나고 서버 사정에 따라 끊길 수 있습니다.
 개인 정보는 보내지 않으며, 판은 양쪽 폰에도 저장되어 다시 연결되면 이어집니다.
+
+## 글꼴
+
+`font.woff2`는 Pretendard 1.3.9(SIL OFL 1.1)에서 화면에 쓰는 글자만 추린 것입니다. 문구를 바꿔 새 글자가 생기면
+`pyftsubset PretendardVariable.woff2 --text-file=<index.html과 app.js를 합친 파일> --flavor=woff2 --output-file=font.woff2`로 다시 만듭니다.
