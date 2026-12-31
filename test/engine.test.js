@@ -29,9 +29,9 @@ test('쌍삼: 열린 3 두 개만 금지', () => {
 });
 test('위협 찾기', () => {
   const far = [[50, 50], [53, 57], [60, 50], [57, 63]];
-  assert.equal(O.threats(mix([[0, 0], [1, 0], [3, 0]], far), 0, 1)[0].kind, 3);
-  assert.equal(O.threats(mix([[0, 0], [1, 0], [2, 0], [4, 0]], far), 0, 1)[0].kind, 4);
-  assert.equal(O.threats(mix([[0, 0], [1, 0]], far), 0, 1).length, 0);
+  assert.equal(O.threats(mix([[0, 0], [1, 0], [3, 0]], far), INF, 1)[0].kind, 3);
+  assert.equal(O.threats(mix([[0, 0], [1, 0], [2, 0], [4, 0]], far), INF, 1)[0].kind, 4);
+  assert.equal(O.threats(mix([[0, 0], [1, 0]], far), INF, 1).length, 0);
 });
 test('AI: 이길 수 있으면 이기고, 4는 막는다 (아주 멀어도)', () => {
   for (const level of [1, 2, 3]) {
@@ -50,6 +50,47 @@ test('AI: 멀리 떨어진 열린 3을 막는다', () => {
     assert.equal(y, 500);
     assert.ok([498, 499, 503, 504].includes(x), x);
   }
+});
+test('막힌 칸: 결정적이고, 중앙은 비고, 줄을 끊는다', () => {
+  const o = { size: 0, seed: 77 };
+  let n = 0, cell = null;
+  for (let x = -50; x < 50; x++) for (let y = -50; y < 50; y++) if (O.blocked(o, x, y)) { n++; if (x > 20) cell ||= [x, y]; }
+  assert.ok(n > 300 && n < 600, n);
+  assert.equal(O.blocked(o, 0, 0), false);
+  assert.equal(O.illegal([], o, ...cell), 'blocked');
+  assert.equal(O.blocked(INF, ...cell), false);
+  for (const size of [0, 15]) for (const level of [1, 2, 3]) {
+    const opts = { size, seed: 5 + level }, moves = [];
+    for (let i = 0; i < 30; i++) {
+      const m = O.think(moves, opts, level, 30);
+      assert.equal(O.illegal(moves, opts, ...m), null);
+      moves.push(m);
+      if (O.winLine(O.toMap(moves), ...m)) break;
+    }
+  }
+});
+test('찬스: 같은 쪽이 한 번 더 두고, 5는 만들 수 없다', () => {
+  const m = [[0, 0], [9, 9, 1], [9, 5], [1, 0]];
+  assert.deepEqual(O.sides(m).list, [1, 2, 2, 1]);
+  assert.equal(O.sides(m).next, 2);
+  assert.ok(O.usedChance(m, 2) && !O.usedChance(m, 1));
+  const four = mix([[0, 0], [1, 0], [2, 0], [3, 0]], [[50, 50], [53, 57], [60, 50], [57, 63]]);
+  assert.equal(O.illegal(four, INF, 4, 0), null);
+  assert.equal(O.illegal(four, INF, 4, 0, true), 'five');
+  assert.equal(O.illegal([...four, [20, 20, 1]], INF, 4, 0), 'five');
+});
+test('찬스: AI가 양쪽이 열린 4를 두 수로 막는다', () => {
+  const m = mix([[0, 0], [1, 0], [2, 0], [3, 0]], [[50, 50], [53, 57], [60, 50]]);
+  const r = O.turn(m, { size: 0, chance: true }, 2);
+  assert.equal(r.length, 2);
+  assert.equal(r[0][2], 1);
+  assert.deepEqual(r.map(p => p[0]).sort((a, b) => a - b), [-1, 4]);
+  assert.equal(O.turn(m, { size: 0 }, 2).length, 1);
+});
+test('실력 맞추기: 백만 쌍삼 금지', () => {
+  const o = { size: 0, banW: true }, b = [[1, 0], [2, 0], [0, 1], [0, 2]], far = [[50, 50], [53, 57], [60, 50], [57, 63]];
+  assert.equal(O.illegal(mix(b, far), o, 0, 0), null);
+  assert.equal(O.illegal([...mix(far, b), [70, 70]], o, 0, 0), 'ban33');
 });
 function play(a, b, opts, ms, open) {
   const moves = [...open];

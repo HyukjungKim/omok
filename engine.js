@@ -1,6 +1,6 @@
 // 오목 규칙과 AI. 브라우저(window.Omok), 웹 워커, Node 어디서나 동작한다.
-// 수순은 [[x, y], ...]이며 짝수 번째가 흑(1), 홀수 번째가 백(2)이다.
-// size가 0이면 무한판, 15면 0..14 범위의 일반판.
+// 수순은 [[x, y], ...]이며 흑(1)부터 번갈아 둔다. [x, y, 1]은 찬스: 같은 쪽이 한 번 더 둔다.
+// opts: { size: 0(무한판) | 15, ban33: 쌍삼 금지, banW: 백만 쌍삼 금지, seed: 0이 아니면 막힌 칸이 있는 판 }
 (function (root) {
   'use strict';
   const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
@@ -9,9 +9,31 @@
   const inside = (size, x, y) => Number.isInteger(x) && Number.isInteger(y) &&
     (size ? x >= 0 && y >= 0 && x < size && y < size : Math.abs(x) < LIMIT && Math.abs(y) < LIMIT);
 
+  // 막힌 칸은 저장하지 않고 seed로 계산한다. 그래서 무한판 어디에나 있고, 온라인 양쪽이 같다
+  function blocked(opts, x, y) {
+    if (!opts.seed) return false;
+    const mid = opts.size >> 1;
+    if (Math.abs(x - mid) <= 1 && Math.abs(y - mid) <= 1) return false;
+    let h = Math.imul(x + 1000003, 374761393) ^ Math.imul(y + 2000003, 668265263) ^ Math.imul(opts.seed, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1103515245);
+    h = Math.imul(h ^ (h >>> 16), 2246822519);
+    return ((h ^ (h >>> 13)) >>> 0) % 22 === 0;
+  }
+  const open = (opts, x, y) => inside(opts.size, x, y) && !blocked(opts, x, y);
+  const bans = (opts, c) => !!(opts.ban33 || (opts.banW && c === 2));
+
+  // 각 수를 둔 쪽과, 다음에 둘 쪽(next)
+  function sides(moves) {
+    const list = [];
+    let c = 1;
+    for (const m of moves) { list.push(c); if (!m[2]) c = 3 - c; }
+    return { list, next: c, mid: moves.length > 0 && !!moves[moves.length - 1][2] };
+  }
+  const usedChance = (moves, c) => { const { list } = sides(moves); return moves.some((m, i) => m[2] && list[i] === c); };
+
   function toMap(moves) {
-    const m = new Map();
-    moves.forEach(([x, y], i) => m.set(key(x, y), (i % 2) + 1));
+    const m = new Map(), { list } = sides(moves);
+    moves.forEach(([x, y], i) => m.set(key(x, y), list[i]));
     return m;
   }
 
@@ -30,11 +52,11 @@
 
   // (x, y)의 돌이 이 방향에서 열린 3이면 그 돌들을, 아니면 null.
   // 열린 3 = 한 수를 더하면 양쪽이 빈 4가 되는 모양
-  function openThree(map, size, x, y, [dx, dy]) {
+  function openThree(map, opts, x, y, [dx, dy]) {
     const c = map.get(key(x, y));
     const at = i => {
       const X = x + dx * i, Y = y + dy * i;
-      return inside(size, X, Y) ? map.get(key(X, Y)) || 0 : 3;
+      return open(opts, X, Y) ? map.get(key(X, Y)) || 0 : 3;
     };
     for (let f = -4; f <= 4; f++) {
       if (at(f) !== 0) continue;
@@ -53,33 +75,42 @@
   }
 
   // 색 c가 (x, y)에 두면 쌍삼인가 (5가 되는 수는 예외)
-  function isDoubleThree(map, size, x, y, c) {
+  function isDoubleThree(map, opts, x, y, c) {
     const k = key(x, y);
     map.set(k, c);
     let n = 0;
-    if (!winLine(map, x, y)) for (const d of DIRS) if (openThree(map, size, x, y, d)) n++;
+    if (!winLine(map, x, y)) for (const d of DIRS) if (openThree(map, opts, x, y, d)) n++;
     map.delete(k);
     return n >= 2;
   }
 
-  // 둘 수 없으면 이유, 둘 수 있으면 null
-  function illegal(moves, opts, x, y) {
+  const makesFive = (map, x, y, c) => {
+    map.set(key(x, y), c);
+    const w = winLine(map, x, y);
+    map.delete(key(x, y));
+    return !!w;
+  };
+
+  // 둘 수 없으면 이유, 둘 수 있으면 null. chance: 이 수로 찬스를 쓰는가 (찬스의 두 수로는 5를 만들 수 없다)
+  function illegal(moves, opts, x, y, chance) {
     if (!inside(opts.size, x, y)) return 'outside';
-    const map = toMap(moves);
+    if (blocked(opts, x, y)) return 'blocked';
+    const map = toMap(moves), { next: c, mid } = sides(moves);
     if (map.has(key(x, y))) return 'taken';
-    if (opts.ban33 && isDoubleThree(map, opts.size, x, y, (moves.length % 2) + 1)) return 'ban33';
+    if ((chance || mid) && makesFive(map, x, y, c)) return 'five';
+    if (bans(opts, c) && isDoubleThree(map, opts, x, y, c)) return 'ban33';
     return null;
   }
 
   // 색 c의 위협 목록: 한 수면 5가 되는 4, 그리고 열린 3
-  function threats(moves, size, c) {
-    const map = toMap(moves), out = [], seen = new Set();
+  function threats(moves, opts, c) {
+    const map = toMap(moves), who = sides(moves).list, out = [], seen = new Set();
     const add = (kind, cells) => {
       const id = kind + cells.map(p => p.join()).join(';');
       if (!seen.has(id)) { seen.add(id); out.push({ kind, cells }); }
     };
     moves.forEach(([x, y], i) => {
-      if ((i % 2) + 1 !== c) return;
+      if (who[i] !== c) return;
       for (const d of DIRS) {
         let four = false;
         for (let s = -4; s <= 0; s++) {
@@ -88,11 +119,11 @@
           for (let j = s; j < s + 5; j++) {
             const X = x + d[0] * j, Y = y + d[1] * j, v = map.get(key(X, Y));
             if (v === c) cells.push([X, Y]);
-            else if (v || !inside(size, X, Y)) { ok = false; break; }
+            else if (v || !open(opts, X, Y)) { ok = false; break; }
           }
           if (ok && cells.length === 4) { four = true; add(4, cells); }
         }
-        if (!four) { const t = openThree(map, size, x, y, d); if (t) add(3, t); }
+        if (!four) { const t = openThree(map, opts, x, y, d); if (t) add(3, t); }
       }
     });
     return out.sort((a, b) => b.kind - a.kind);
@@ -126,7 +157,8 @@
   const WIN = 1e7;
 
   class Grid {
-    constructor(moves, size) {
+    constructor(moves, opts) {
+      const size = opts.size;
       if (size) {
         const real = [...Array(size).keys()];
         this.ax = this.ay = { real, pos: new Map(real.map(v => [v, v])) };
@@ -151,7 +183,14 @@
         }
         return a;
       });
-      moves.forEach(([x, y], i) => this.put(this.ay.pos.get(y) * w + this.ax.pos.get(x), (i % 2) + 1));
+      if (opts.seed) for (let p = 0; p < n; p++) {
+        const [x, y] = this.real(p);
+        if (!blocked(opts, x, y)) continue;
+        this.b[p] = 3;                     // 막힌 칸이 든 창은 모두 무효
+        for (let d = 0; d < 4; d++) for (let k = 0, q = p, lim = this.span(p, d); k <= lim; k++, q -= this.step[d]) this.ok[d][q] = 0;
+      }
+      const { list } = sides(moves);
+      moves.forEach(([x, y], i) => this.put(this.ay.pos.get(y) * w + this.ax.pos.get(x), list[i]));
     }
     real(p) { return [this.ax.real[p % this.w], this.ay.real[(p / this.w) | 0]]; }
     // 칸 p를 포함하는 창이 방향 d에서 시작하는 위치 범위: p - k*step, k = 0..4 (판 안쪽만)
@@ -281,9 +320,9 @@
   function think(moves, opts, level, ms, rnd = Math.random) {
     const size = opts.size;
     if (!moves.length) return size ? [size >> 1, size >> 1] : [0, 0];
-    const g = new Grid(moves, size), c = (moves.length % 2) + 1;
+    const g = new Grid(moves, opts), { next: c, mid } = sides(moves);
     const map = toMap(moves);
-    const legal = p => { const [x, y] = g.real(p); return !opts.ban33 || !isDoubleThree(map, size, x, y, c); };
+    const legal = p => { const [x, y] = g.real(p); return !(bans(opts, c) && isDoubleThree(map, opts, x, y, c)) && !(mid && makesFive(map, x, y, c)); };
     let cand = g.candidates(c, 400).filter(m => legal(m[0]));
     if (!cand.length) {
       if (!size) return null;
@@ -338,12 +377,24 @@
     return pick(best);
   }
 
-  const api = { DIRS, key, inside, toMap, winLine, openThree, isDoubleThree, illegal, threats, think };
+  // AI의 한 차례. 한 수로 막지 못할 위협이 남으면 찬스를 써서 두 수를 둔다
+  function turn(moves, opts, level) {
+    const m = think(moves, opts, level);
+    if (!m) return null;
+    const { next: c } = sides(moves), one = [...moves, m];
+    if (!opts.chance || moves.length < 6 || usedChance(moves, c) || winLine(toMap(one), ...m)) return [m];
+    const left = threats(one, opts, 3 - c), mine = threats(one, opts, c);
+    if (!left.length || (left[0].kind === 3 && mine.length && mine[0].kind === 4) || illegal(moves, opts, m[0], m[1], true)) return [m];
+    const first = [m[0], m[1], 1], second = think([...moves, first], opts, level);
+    return second ? [first, second] : [m];
+  }
+
+  const api = { blocked, open, bans, sides, usedChance, turn, DIRS, key, inside, toMap, winLine, openThree, isDoubleThree, illegal, threats, think };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Omok = api;
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope)
     root.onmessage = e => {
       const { id, moves, opts, level } = e.data;
-      root.postMessage({ id, move: think(moves, opts, level) });
+      root.postMessage({ id, played: turn(moves, opts, level) });
     };
 })(typeof self !== 'undefined' ? self : globalThis);
